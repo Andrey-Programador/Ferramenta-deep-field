@@ -38,6 +38,14 @@ LOGO_LIGHT = os.path.join(APP_DIR, "light_logo.png")
 LOGO_DEEP_RODAPE = os.path.join(APP_DIR, "desenvolvido_por_deep.png")
 
 
+def localizar_logo_termo():
+    """Retorna a primeira logo disponível na raiz do projeto."""
+    for caminho in (LOGO_DEEP_RODAPE, LOGO_LIGHT):
+        if caminho and os.path.isfile(caminho):
+            return caminho
+    return None
+
+
 # =========================================================
 # CONFIGURAÇÃO GERAL
 # =========================================================
@@ -921,13 +929,14 @@ def processar_termo_doacao(uploaded_file, logo_file=None):
     """
     Gera o Termo de Doação a partir do Excel bruto.
 
-    Atualização aplicada somente nesta rotina:
-    - Remove o uso de logo na geração do arquivo.
-    - Mantém logo_file=None apenas por compatibilidade com chamadas antigas.
-    - Corrige erro de colunas duplicadas, especialmente COMPLEMENTO.
-    - Se houver colunas duplicadas com o mesmo nome, usa a primeira ocorrência.
+    Regras desta rotina:
+    - Insere a logo disponível na raiz do projeto.
+    - Prioriza desenvolvido_por_deep.png e usa light_logo.png como alternativa.
+    - A ausência de imagem não interrompe a geração do Excel.
+    - Corrige colunas duplicadas, especialmente COMPLEMENTO.
     """
     from openpyxl import Workbook
+    from openpyxl.drawing.image import Image as XLImage
     from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
     df = read_excel_any(uploaded_file)
@@ -1090,11 +1099,24 @@ def processar_termo_doacao(uploaded_file, logo_file=None):
     for asro, dados in sorted(df_saida.groupby("ASRO"), key=lambda x: str(x[0])):
         ws = wb.create_sheet(title=safe_sheet_name(f"{asro} - {periodo}"))
 
-        ws.merge_cells("A1:E1")
-        ws["A1"] = "TERMO DE DOAÇÃO DE PADRÃO"
-        ws["A1"].font = Font(size=16, bold=True, color="FFFFFF")
-        ws["A1"].fill = cor_cabecalho
-        ws["A1"].alignment = Alignment(horizontal="center")
+        # Reserva A1 para a marca e mantém o título centralizado em B1:E1.
+        ws.merge_cells("B1:E1")
+        ws["B1"] = "TERMO DE DOAÇÃO DE PADRÃO"
+        ws["B1"].font = Font(size=16, bold=True, color="FFFFFF")
+        ws["B1"].fill = cor_cabecalho
+        ws["B1"].alignment = Alignment(horizontal="center", vertical="center")
+        ws.row_dimensions[1].height = 46
+        ws.column_dimensions["A"].width = 36
+
+        if logo_file and os.path.isfile(logo_file):
+            try:
+                imagem_logo = XLImage(logo_file)
+                imagem_logo.width = 250
+                imagem_logo.height = 58
+                ws.add_image(imagem_logo, "A1")
+            except Exception as erro_logo:
+                # A logo é opcional: o documento deve continuar sendo gerado.
+                print(f"Aviso: não foi possível inserir a logo no Termo de Doação: {erro_logo}")
 
         ws.merge_cells("A2:E2")
         ws["A2"] = f"Período: {periodo}"
@@ -2232,7 +2254,7 @@ if pagina == "Termo de Doação":
 
     if arquivo and st.button("Gerar Termo de Doação", key="btn_termo"):
         try:
-            data, nome = processar_termo_doacao(arquivo)
+            data, nome = processar_termo_doacao(arquivo, localizar_logo_termo())
 
             st.success("Termo gerado com sucesso!")
 
